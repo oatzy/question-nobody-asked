@@ -23,11 +23,14 @@ between the earbuds.
 `eqmatch.py` (requires numpy and ffmpeg):
 - Averages each recording's power spectrum, ignoring silent frames and glitches such
   as the mic's start-up pop.
-- Smooths to 1/6-octave steps from 35 Hz to 16 kHz.
+- Measures power in 1/3-octave bands every 1/6 octave from 35 Hz to 16 kHz, so pink
+  noise through a flat earbud reads flat.
 - Takes old minus new: what to add to the new buds to sound like the old.
 - Fits Spotify's 5 bands to that curve with least squares. A free volume offset is
   included, since overall loudness isn't the EQ's job.
 - Prints a text plot of the target against the fitted EQ, plus the slider values.
+- With `--plot out.png` (requires matplotlib), also saves a plot of each set's
+  measured spectrum, and of old minus new against the fitted EQ.
 
 `python3 eqmatch.py --selftest` checks that the fit recovers known gains.
 
@@ -51,6 +54,11 @@ Old relative to new:
 | ~1 kHz | about −2 dB |
 | ~5.5 kHz | about −10 dB |
 | ~10 kHz | about +11 dB |
+
+![Old minus new, and the closest Spotify EQ](difference.png)
+
+The recordings were deleted before `--plot` was added, so this was redrawn from the
+printed results. There's no plot of each set's own spectrum.
 
 Only the 5–10 kHz difference is large: by this measurement the new buds have a
 strong peak at 5.5 kHz and lack the old ones' "air" at 10 kHz. The peak and the dip

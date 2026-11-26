@@ -23,7 +23,7 @@ def load(path):
 
 
 def spectrum_db(x, n=8192):
-    """Smoothed (1/3-oct) power spectrum in dB on CENTRES, ignoring silent lead-in/out."""
+    """1/3-octave band power in dB on CENTRES (pink noise reads flat), ignoring silence and glitches."""
     win = np.hanning(n)
     frames = np.array([x[i:i + n] * win for i in range(0, len(x) - n, n // 2)])
     if len(frames) < 4:
@@ -33,7 +33,7 @@ def spectrum_db(x, n=8192):
     frames = frames[(energy > med / 10) & (energy < med * 10)]  # drop silence and glitches (mic start-up pop, bumps)
     p = (np.abs(np.fft.rfft(frames, axis=1)) ** 2).mean(0)
     f = np.fft.rfftfreq(n, 1 / FS)
-    return np.array([10 * np.log10(p[(f >= c * 2 ** (-1 / 6)) & (f < c * 2 ** (1/6))].mean() + 1e-20) for c in CENTRES])
+    return np.array([10 * np.log10(p[(f >= c * 2 ** (-1 / 6)) & (f < c * 2 ** (1/6))].sum() + 1e-20) for c in CENTRES])
 
 
 def peaking_db(f, f0, gain_db, q):
@@ -74,11 +74,57 @@ def selftest(q):
     print("selftest ok:", np.round(got, 1))
 
 
+def plot(path, target, eq, old=None, new=None):
+    """Save a PNG: each set's spectrum (if given) above old-minus-new vs the fitted EQ."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    ink, muted, grid = "#191919", "#666666", "#e5e5e5"
+    plt.rcParams.update({"axes.edgecolor": muted, "axes.labelcolor": ink, "xtick.color": muted,
+                         "ytick.color": muted, "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
+    panels = [("old", "new")] if old is not None else []
+    fig, axes = plt.subplots(len(panels) + 1, 1, figsize=(9, 4 + 3.5 * len(panels)), sharex=True, squeeze=False)
+    axes = axes[:, 0]
+
+    def style(ax, title):
+        ax.set_xscale("log")
+        ax.set_xlim(CENTRES[0], CENTRES[-1])
+        ax.grid(True, which="major", color=grid, lw=0.8)
+        ax.axhline(0, color=muted, lw=0.8)
+        for f0 in BANDS:  # Spotify slider positions
+            ax.axvline(f0, color="#b0b0b0", lw=1, ls=":")
+        ax.set_ylabel("dB")
+        ax.set_title(title, loc="left", color=ink, fontsize=11)
+
+    def line(ax, y, colour, label, **kw):
+        ax.plot(CENTRES, y, color=colour, lw=2, label=label, **kw)
+
+    if panels:  # level-matched; both include the laptop mic's own colouring
+        ax = axes[0]
+        style(ax, "Measured spectrum of each set (includes laptop mic colouring)")
+        line(ax, old - old.mean(), "#257de0", "old")
+        line(ax, new - new.mean(), "#f47230", "new")
+        ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1, 1), ncol=2)
+
+    ax = axes[-1]
+    style(ax, "Old minus new, and the closest Spotify EQ")
+    line(ax, target, ink, "old − new")
+    line(ax, eq, "#00b894", "EQ fit", ls="--")
+    ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1, 1), ncol=2)
+    ax.set_xticks(BANDS + [35, 100, 10000])
+    ax.set_xticklabels(["60", "230", "910", "4k", "14k", "35", "100", "10k"])
+    ax.set_xlabel("Frequency (Hz); dotted lines = Spotify bands")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    print(f"plot saved to {path}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", nargs="+", help="recordings through the old earbuds")
     ap.add_argument("--new", nargs="+", help="recordings through the new earbuds")
     ap.add_argument("--q", type=float, default=0.9, help="assumed EQ band Q (default 0.9)")
+    ap.add_argument("--plot", metavar="PNG", help="also save a plot (requires matplotlib)")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
     if args.selftest:
@@ -110,6 +156,8 @@ def main():
     print("\nSpotify EQ:")
     for f0, g in zip(BANDS, gains):
         print(f"  {f0 if f0 < 1000 else str(f0 // 1000) + 'k':>4} Hz: {g:+.0f} dB")
+    if args.plot:
+        plot(args.plot, target, result + offset, old.mean(0), new.mean(0))
 
 
 if __name__ == "__main__":
